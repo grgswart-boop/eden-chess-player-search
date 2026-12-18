@@ -190,7 +190,8 @@ button{
 
 <div style="text-align:center; margin-bottom:20px;">
 
-    <img src="images_logo.png"
+    <img src="images_logo.jpg"
+         alt="Chess Players in the Garden Route logo"
          width="250"
          height="250">
     
@@ -270,21 +271,25 @@ placeholder="Search by Name, ChessaID, FIDE ID or School">
 
 let players = [];
 
-function copyText(text){
+function escapeHtml(value){
+    return String(value || '')
+        .replace(/&/g,'&amp;')
+        .replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;')
+        .replace(/'/g,'&#39;');
+}
 
-    navigator.clipboard.writeText(text);
+function copyText(text){
 
     const msg = document.getElementById('message');
 
-    msg.className = 'success';
-
-    msg.style.display = 'block';
-
-    msg.innerHTML = '✅ Copied: ' + text;
-
-    setTimeout(() => {
-        msg.style.display = 'none';
-    }, 3000);
+    navigator.clipboard.writeText(text).then(() => {
+        msg.className = 'success';
+        msg.style.display = 'block';
+        msg.textContent = '✅ Copied: ' + text;
+        setTimeout(() => { msg.style.display = 'none'; }, 3000);
+    });
 
 }
 
@@ -318,14 +323,18 @@ window.onload = function(){
 };
 
 fetch('players.csv')
-.then(response => response.text())
+.then(response => {
+    if(!response.ok) throw new Error('HTTP ' + response.status);
+    return response.text();
+})
 .then(text => {
 
     document.getElementById('loading').style.display = 'none';
 
-    const rows = text.trim().split('\n');
+    // Handle Windows line endings and a possible byte-order mark
+    const rows = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
 
-    const headers = rows[0].split(',');
+    const headers = rows[0].split(',').map(h => h.trim());
 
     players = rows.slice(1).map(row => {
 
@@ -335,7 +344,7 @@ fetch('players.csv')
 
         headers.forEach((header,index) => {
 
-            player[header.trim()] = values[index];
+            player[header] = (values[index] || '').trim();
 
         });
 
@@ -343,11 +352,28 @@ fetch('players.csv')
 
     });
 
+    // If someone typed before the data finished loading, run their search now
+    runSearch();
+
+})
+.catch(() => {
+
+    document.getElementById('loading').innerHTML =
+        '⚠️ The player database could not be loaded. Please refresh the page.';
+
 });
 
-document.getElementById('search').addEventListener('keyup', function(){
+const FIELDS = {
+    name:   'DisplayName',
+    school: 'School/Club',
+    area:   'Area',
+    chessa: 'ChessaID',
+    fide:   'FIDE_ID'
+};
 
-    const term = this.value.toLowerCase();
+function runSearch(){
+
+    const term = document.getElementById('search').value.trim().toLowerCase();
 
     if(term === ''){
 
@@ -360,46 +386,24 @@ document.getElementById('search').addEventListener('keyup', function(){
 
     const filter = document.getElementById('filter').value;
 
-const matches = players.filter(player => {
+    const matches = players.filter(player => {
 
-    if(filter === 'name'){
-        return (player.DisplayName || '')
-        .toLowerCase()
-        .includes(term);
+        if(FIELDS[filter]){
+            return (player[FIELDS[filter]] || '').toLowerCase().includes(term);
+        }
+
+        // "All Fields": search the values only, not the column names
+        return Object.values(player).join(' ').toLowerCase().includes(term);
+
+    });
+
+    let counterText = '♟️ ' + matches.length + ' player(s) found';
+
+    if(matches.length > 50){
+        counterText += ' — showing the first 50. Type more to narrow it down.';
     }
 
-    if(filter === 'school'){
-        return (player["School/Club"] || '')
-        .toLowerCase()
-        .includes(term);
-    }
-
-    if(filter === 'area'){
-    return (player.Area || '')
-    .toLowerCase()
-    .includes(term);
-    }
-
-    if(filter === 'chessa'){
-        return (player.ChessaID || '')
-        .toLowerCase()
-        .includes(term);
-    }
-
-    if(filter === 'fide'){
-        return (player.FIDE_ID || '')
-        .toLowerCase()
-        .includes(term);
-    }
-
-    return JSON.stringify(player)
-    .toLowerCase()
-    .includes(term);
-
-});
-
-    document.getElementById('counter').innerHTML =
-        '♟️ ' + matches.length + ' player(s) found';
+    document.getElementById('counter').innerHTML = counterText;
 
     if(matches.length === 0){
 
@@ -417,36 +421,46 @@ const matches = players.filter(player => {
             <div class="card">
 
                 <div class="player-name">
-    ♟️ ${player.DisplayName || ''}
-</div>
+                    ♟️ ${escapeHtml(player.DisplayName)}
+                </div>
 
-                Birth Year: ${player.BirthYear || ''}<br>
+                Birth Year: ${escapeHtml(player.BirthYear)}<br>
 
-                ChessaID: ${player.ChessaID || ''}<br>
+                ChessaID: ${escapeHtml(player.ChessaID)}<br>
 
-                FIDE ID: ${player.FIDE_ID || ''}<br>
+                FIDE ID: ${escapeHtml(player.FIDE_ID)}<br>
 
-                School/Club: ${player["School/Club"] || ''}<br>
-                
-                Area: ${player.Area || ''}<br><br>
+                School/Club: ${escapeHtml(player["School/Club"])}<br>
 
-                <button onclick="copyText('${player.DisplayName}')">
+                Area: ${escapeHtml(player.Area)}<br><br>
+
+                <button data-copy="${escapeHtml(player.DisplayName)}">
                 👤 Copy Name
                 </button>
 
-                <button onclick="copyText('${player.ChessaID}')">
-                📋 Copy ChessaID
-                  </button>
+                ${player.ChessaID ? `<button data-copy="${escapeHtml(player.ChessaID)}">📋 Copy ChessaID</button>` : ''}
 
-                <button onclick="copyText('${player.FIDE_ID}')">
-                📋 Copy FIDE ID
-                </button>
+                ${player.FIDE_ID ? `<button data-copy="${escapeHtml(player.FIDE_ID)}">📋 Copy FIDE ID</button>` : ''}
 
             </div>
 
         `).join('');
 
-});</script>
+}
+
+// 'input' also catches pasting, autofill and phone keyboards
+document.getElementById('search').addEventListener('input', runSearch);
+
+// Changing "Search By" updates the results straight away
+document.getElementById('filter').addEventListener('change', runSearch);
+
+// Copy buttons (works for names with apostrophes, like D'Elboux)
+document.getElementById('results').addEventListener('click', function(e){
+    const btn = e.target.closest('button[data-copy]');
+    if(btn) copyText(btn.dataset.copy);
+});
+
+</script>
 
 <hr>
 
